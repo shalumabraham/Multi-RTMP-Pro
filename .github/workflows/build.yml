@@ -35,12 +35,14 @@ jobs:
           $obsVersion = "31.0.1"
           Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/releases/download/$obsVersion/OBS-Studio-$obsVersion-Windows.zip" -OutFile "obs-win.zip"
           Expand-Archive -Path "obs-win.zip" -DestinationPath "obs-sdk" -Force
-          New-Item -ItemType Directory -Force -Path "obs-sdk/include", "obs-libs", "obs-headers"
+          New-Item -ItemType Directory -Force -Path "obs-sdk/include", "obs-libs", "obs-headers/libobs", "obs-headers/UI/obs-frontend-api"
 
           Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/archive/refs/tags/$obsVersion.zip" -OutFile "obs-src.zip"
           Expand-Archive -Path "obs-src.zip" -DestinationPath "obs-src" -Force
           Copy-Item -Path "obs-src/obs-studio-$obsVersion/libobs/*" -Destination "obs-sdk/include/" -Recurse -Force
           Copy-Item -Path "obs-src/obs-studio-$obsVersion/UI/obs-frontend-api/*" -Destination "obs-sdk/include/" -Recurse -Force
+          Copy-Item -Path "obs-src/obs-studio-$obsVersion/libobs/*" -Destination "obs-headers/libobs/" -Recurse -Force
+          Copy-Item -Path "obs-src/obs-studio-$obsVersion/UI/obs-frontend-api/*" -Destination "obs-headers/UI/obs-frontend-api/" -Recurse -Force
           Copy-Item -Path "obs-sdk/include/*" -Destination "obs-headers/" -Recurse -Force
 
           function New-ImportLib($dllPath, $libOut) {
@@ -103,7 +105,7 @@ jobs:
           path: output/Multi-RTMP-Pro-Windows-Setup.exe
 
   build-macos:
-    runs-on: macos-15
+    runs-on: macos-13
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -125,7 +127,7 @@ jobs:
           cp -R "/Volumes/OBSArm/OBS.app" ./OBSArm.app
           hdiutil detach /Volumes/OBSArm
 
-          mkdir -p obs-deps/lib obs-deps/include obs-headers
+          mkdir -p obs-deps/lib obs-deps/include obs-headers/libobs obs-headers/UI/obs-frontend-api
           lipo -create \
             "./OBSIntel.app/Contents/Frameworks/libobs.framework/libobs" \
             "./OBSArm.app/Contents/Frameworks/libobs.framework/libobs" \
@@ -139,6 +141,8 @@ jobs:
           tar -xzf obs-src.tar.gz
           cp -R obs-studio-${OBS_VER}/libobs/* obs-deps/include/
           cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-deps/include/
+          cp -R obs-studio-${OBS_VER}/libobs/* obs-headers/libobs/
+          cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-headers/UI/obs-frontend-api/
           cp -R obs-deps/include/* obs-headers/
 
       - name: Configure & Build Plugin (macOS)
