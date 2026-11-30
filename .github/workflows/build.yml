@@ -45,12 +45,18 @@ jobs:
         shell: pwsh
         run: |
           $obsBin = (Get-ChildItem -Path "obs-sdk" -Filter "obs.dll" -Recurse | Select-Object -First 1).DirectoryName
+          
+          # Fix for missing .lib files error in CMake
+          New-Item -ItemType Directory -Force -Path "obs-libs"
+          Copy-Item -Path "$obsBin\obs.lib" -Destination "obs-libs\obs.lib" -ErrorAction SilentlyContinue
+          Copy-Item -Path "$obsBin\obs-frontend-api.lib" -Destination "obs-libs\obs-frontend-api.lib" -ErrorAction SilentlyContinue
+
           cmake -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_PREFIX_PATH="$PWD/Qt/6.6.3/msvc2019_64" `
             -DLIBOBS_INCLUDE_DIR="$PWD/obs-sdk/include" `
-            -DLIBOBS_LIB="$obsBin/obs.dll" `
-            -DOBS_FRONTEND_LIB="$obsBin/obs-frontend-api.dll"
+            -DLIBOBS_LIB="$obsBin/obs.lib" `
+            -DOBS_FRONTEND_LIB="$obsBin/obs-frontend-api.lib"
           cmake --build build --config Release
 
       - name: Package Windows Installer (.exe)
@@ -206,3 +212,4 @@ jobs:
           files: |
             artifacts/Multi-RTMP-Pro-Windows-Setup/Multi-RTMP-Pro-Windows-Setup.exe
             artifacts/Multi-RTMP-Pro-macOS-Installer/Multi-RTMP-Pro-macOS-Installer.pkg
+
