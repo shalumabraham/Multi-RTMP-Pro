@@ -236,7 +236,7 @@ void MultiRtmpDock::updateListDisplay() {
 
 void MultiRtmpDock::onAddStreamClicked() {
     if (nameInput->text().isEmpty() || urlInput->text().isEmpty() || keyInput->text().isEmpty()) {
-        QMessageBox::warning(this, "Missing Info", "ദയവായി Channel Name, RTMP URL, Stream Key എന്നിവ നൽകുക.");
+        QMessageBox::warning(this, "Missing Info", "Please enter Channel Name, RTMP URL, and Stream Key.");
         return;
     }
 
