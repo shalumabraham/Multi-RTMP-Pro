@@ -19,7 +19,7 @@ struct StreamTarget {
     QString key;
     bool customBitrate = false;
     int bitrateKbps = 2500;
-    int audioTrack = 1; // 1 to 6
+    int audioTrack = 1;
     obs_output_t *output = nullptr;
     obs_service_t *service = nullptr;
     obs_encoder_t *customVideoEncoder = nullptr;
@@ -27,6 +27,7 @@ struct StreamTarget {
     bool active = false;
     bool userRequestedStart = false;
     int retryTicks = 0;
+    int liveSeconds = 0;
 };
 
 class MultiRtmpDock : public QWidget {
@@ -38,7 +39,10 @@ public:
 
 private slots:
     void onAddStreamPopup();
+    void onEditStreamPopup();
     void onRemoveStream();
+    void onQuickBitrateApply();
+    void onSelectionChanged(int row);
     void onStartSelected();
     void onStopSelected();
     void onStartAll();
@@ -47,17 +51,23 @@ private slots:
 
 private:
     void setupUi();
+    void openStreamDialog(int editIndex);
     void loadConfig();
     void saveConfig();
     void refreshList();
+    void updateTopStatusBar();
     void startTarget(int index);
     void stopTarget(int index, bool manualStop = true);
     static void onFrontendEvent(enum obs_frontend_event event, void *private_data);
 
     QPushButton *addBtn = nullptr;
+    QPushButton *editBtn = nullptr;
     QPushButton *removeBtn = nullptr;
     QListWidget *streamList = nullptr;
+    QSpinBox *quickBitrateSpin = nullptr;
+    QPushButton *quickApplyBtn = nullptr;
     QCheckBox *syncMainCheck = nullptr;
+    QLabel *liveStatusBar = nullptr;
     QLabel *alertBanner = nullptr;
     QTimer *healthTimer = nullptr;
 
