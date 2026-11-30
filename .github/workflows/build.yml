@@ -23,7 +23,7 @@ jobs:
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Install Qt6 Direct (Bypassing broken action)
+      - name: Install Qt6 Direct
         shell: pwsh
         run: |
           pip install aqtinstall
@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           $obsVersion = "31.0.1"
-          Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/releases/download/$obsVersion/OBS-Studio-$obsVersion-Windows-x64.zip" -OutFile "obs-win.zip"
+          Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/releases/download/$obsVersion/OBS-Studio-$obsVersion-Windows.zip" -OutFile "obs-win.zip"
           Expand-Archive -Path "obs-win.zip" -DestinationPath "obs-sdk" -Force
           New-Item -ItemType Directory -Force -Path "obs-sdk/include"
           Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/archive/refs/tags/$obsVersion.zip" -OutFile "obs-src.zip"
@@ -82,22 +82,40 @@ jobs:
           path: output/Multi-RTMP-Pro-Windows-Setup.exe
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-13
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Build Tools, Qt6 & OBS
+      - name: Install Build Tools & Qt6
         run: |
           brew install cmake ninja qt@6
-          brew install --cask obs
 
-      - name: Download OBS Headers (macOS)
+      - name: Download OBS Studio & Headers (macOS)
         run: |
-          OBS_VER="31.0.1"
-          curl -L "https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VER}.tar.gz" -o obs-src.tar.gz
+          OBS_VER="30.2.3"
+          curl -fL "https://github.com/obsproject/obs-studio/releases/download/${OBS_VER}/OBS-Studio-${OBS_VER}-macOS-Intel.dmg" -o obs-intel.dmg
+          hdiutil attach obs-intel.dmg -mountpoint /Volumes/OBSIntel
+          cp -R "/Volumes/OBSIntel/OBS.app" ./OBSIntel.app
+          hdiutil detach /Volumes/OBSIntel
+
+          curl -fL "https://github.com/obsproject/obs-studio/releases/download/${OBS_VER}/OBS-Studio-${OBS_VER}-macOS-Apple.dmg" -o obs-arm.dmg
+          hdiutil attach obs-arm.dmg -mountpoint /Volumes/OBSArm
+          cp -R "/Volumes/OBSArm/OBS.app" ./OBSArm.app
+          hdiutil detach /Volumes/OBSArm
+
+          mkdir -p obs-deps/lib obs-deps/include
+          lipo -create \
+            "./OBSIntel.app/Contents/Frameworks/libobs.framework/libobs" \
+            "./OBSArm.app/Contents/Frameworks/libobs.framework/libobs" \
+            -output "$PWD/obs-deps/lib/libobs.dylib"
+          lipo -create \
+            "./OBSIntel.app/Contents/Frameworks/obs-frontend-api.dylib" \
+            "./OBSArm.app/Contents/Frameworks/obs-frontend-api.dylib" \
+            -output "$PWD/obs-deps/lib/obs-frontend-api.dylib"
+
+          curl -fL "https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VER}.tar.gz" -o obs-src.tar.gz
           tar -xzf obs-src.tar.gz
-          mkdir -p obs-deps/include
           cp -R obs-studio-${OBS_VER}/libobs/* obs-deps/include/
           cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-deps/include/
 
@@ -109,8 +127,8 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
             -DLIBOBS_INCLUDE_DIR="$PWD/obs-deps/include" \
-            -DLIBOBS_LIB="/Applications/OBS.app/Contents/Frameworks/libobs.framework/libobs" \
-            -DOBS_FRONTEND_LIB="/Applications/OBS.app/Contents/Frameworks/obs-frontend-api.dylib"
+            -DLIBOBS_LIB="$PWD/obs-deps/lib/libobs.dylib" \
+            -DOBS_FRONTEND_LIB="$PWD/obs-deps/lib/obs-frontend-api.dylib"
           cmake --build build --config Release
 
       - name: Create macOS .plugin Bundle & .pkg Installer
@@ -121,6 +139,9 @@ jobs:
           BIN_PATH=$(find build -name "multi-rtmp-pro.so" -o -name "libmulti-rtmp-pro.dylib" -o -name "multi-rtmp-pro" | head -n 1)
           cp "$BIN_PATH" "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro"
           chmod +x "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro"
+
+          install_name_tool -change "$PWD/obs-deps/lib/libobs.dylib" "@rpath/libobs.framework/Versions/A/libobs" "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro" || true
+          install_name_tool -change "$PWD/obs-deps/lib/obs-frontend-api.dylib" "@rpath/obs-frontend-api.dylib" "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro" || true
 
           cat << 'EOF' > "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/Info.plist"
           <?xml version="1.0" encoding="UTF-8"?>
