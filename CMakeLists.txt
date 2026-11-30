@@ -25,6 +25,10 @@ if(WIN32)
         Qt6::Widgets Qt6::Core Qt6::Gui
     )
 elseif(APPLE)
+    target_link_options(multi-rtmp-pro PRIVATE
+        "-F${CMAKE_SOURCE_DIR}/dummy_fw"
+        "-Wl,-undefined,dynamic_lookup"
+    )
     target_link_libraries(multi-rtmp-pro PRIVATE
         Qt6::Widgets Qt6::Core Qt6::Gui
     )
