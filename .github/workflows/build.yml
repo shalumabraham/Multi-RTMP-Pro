@@ -49,7 +49,7 @@ jobs:
       - name: Build Plugin
         shell: pwsh
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+          cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
           cmake --build build --config Release
 
       - name: Create Windows EXE Installer
@@ -103,7 +103,7 @@ jobs:
 
       - name: Build macOS Plugin & PKG Installer
         run: |
-          cmake -B build -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
+          cmake -B build -DCMAKE_PREFIX_PATH="$Qt6_DIR" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
           cmake --build build --config Release
           mkdir -p pkg-root/Library/Application\ Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS
           cp build/multi-rtmp-pro.so pkg-root/Library/Application\ Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro
