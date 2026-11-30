@@ -15,6 +15,11 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
@@ -28,9 +33,9 @@ jobs:
         shell: pwsh
         run: |
           $obsVersion = "31.0.1"
-          Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/releases/download/$obsVersion/OBS-Studio-$obsVersion-Windows.zip" -OutFile "obs-win.zip"
+          Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/releases/download/$obsVersion/OBS-Studio-$obsVersion-Windows-x64.zip" -OutFile "obs-win.zip"
           Expand-Archive -Path "obs-win.zip" -DestinationPath "obs-sdk" -Force
-          New-Item -ItemType Directory -Force -Path "obs-sdk/include", "obs-sdk/lib"
+          New-Item -ItemType Directory -Force -Path "obs-sdk/include"
           Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/archive/refs/tags/$obsVersion.zip" -OutFile "obs-src.zip"
           Expand-Archive -Path "obs-src.zip" -DestinationPath "obs-src" -Force
           Copy-Item -Path "obs-src/obs-studio-$obsVersion/libobs/*" -Destination "obs-sdk/include/" -Recurse -Force
@@ -39,11 +44,12 @@ jobs:
       - name: Configure & Build Plugin (Windows)
         shell: pwsh
         run: |
+          $obsBin = (Get-ChildItem -Path "obs-sdk" -Filter "obs.dll" -Recurse | Select-Object -First 1).DirectoryName
           cmake -B build -G "Visual Studio 17 2022" -A x64 `
             -DCMAKE_BUILD_TYPE=Release `
             -DLIBOBS_INCLUDE_DIR="$PWD/obs-sdk/include" `
-            -DLIBOBS_LIB="$PWD/obs-sdk/obs-studio-$obsVersion/bin/64bit/obs.dll" `
-            -DOBS_FRONTEND_LIB="$PWD/obs-sdk/obs-studio-$obsVersion/bin/64bit/obs-frontend-api.dll"
+            -DLIBOBS_LIB="$obsBin/obs.dll" `
+            -DOBS_FRONTEND_LIB="$obsBin/obs-frontend-api.dll"
           cmake --build build --config Release
 
       - name: Package Windows Installer (.exe)
@@ -80,34 +86,30 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Build Tools & Qt6
+      - name: Install Build Tools, Qt6 & OBS
         run: |
           brew install cmake ninja qt@6
+          brew install --cask obs
 
-      - name: Download OBS Studio (macOS)
+      - name: Download OBS Headers (macOS)
         run: |
           OBS_VER="31.0.1"
-          curl -L "https://github.com/obsproject/obs-studio/releases/download/${OBS_VER}/OBS-Studio-${OBS_VER}-macOS-Universal.dmg" -o obs.dmg
-          hdiutil attach obs.dmg -mountpoint /Volumes/OBS
-          cp -R "/Volumes/OBS/OBS.app" ./OBS.app
-          hdiutil detach /Volumes/OBS
           curl -L "https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VER}.tar.gz" -o obs-src.tar.gz
           tar -xzf obs-src.tar.gz
           mkdir -p obs-deps/include
           cp -R obs-studio-${OBS_VER}/libobs/* obs-deps/include/
           cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-deps/include/
 
-      - name: Configure & Build Universal Plugin (macOS)
+      - name: Configure & Build Plugin (macOS)
         run: |
           QT_PREFIX=$(brew --prefix qt@6)
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
             -DLIBOBS_INCLUDE_DIR="$PWD/obs-deps/include" \
-            -DLIBOBS_LIB="$PWD/OBS.app/Contents/Frameworks/libobs.framework/libobs" \
-            -DOBS_FRONTEND_LIB="$PWD/OBS.app/Contents/Frameworks/obs-frontend-api.dylib"
+            -DLIBOBS_LIB="/Applications/OBS.app/Contents/Frameworks/libobs.framework/libobs" \
+            -DOBS_FRONTEND_LIB="/Applications/OBS.app/Contents/Frameworks/obs-frontend-api.dylib"
           cmake --build build --config Release
 
       - name: Create macOS .plugin Bundle & .pkg Installer
