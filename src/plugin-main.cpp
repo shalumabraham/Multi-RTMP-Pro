@@ -1,5 +1,6 @@
 #include <obs-module.h>
 #include <obs-frontend-api.h>
+#include <QMainWindow>
 #include "rtmp-dock.h"
 
 OBS_DECLARE_MODULE()
@@ -17,3 +18,5 @@ bool obs_module_load(void) {
 }
 
 void obs_module_unload(void) {}
+
+
