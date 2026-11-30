@@ -1,0 +1,60 @@
+name: Build Multi-RTMP Pro
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.6.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2019_64'
+
+      - name: Download OBS Studio SDK
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/releases/download/30.2.3/OBS-Studio-30.2.3-Windows.zip" -OutFile "obs.zip"
+          Expand-Archive -Path "obs.zip" -DestinationPath "obs-sdk"
+
+      - name: Configure & Build
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
+          cmake --build build --config Release
+
+      - name: Upload Windows Plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: Multi-RTMP-Pro-Windows
+          path: build/Release/multi-rtmp-pro.dll
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.6.3'
+          host: 'mac'
+          target: 'desktop'
+
+      - name: Package macOS Source Bundle
+        run: |
+          mkdir -p release-mac
+          cp -r src CMakeLists.txt README.md release-mac/
+
+      - name: Upload macOS Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Multi-RTMP-Pro-macOS
+          path: release-mac/
+
