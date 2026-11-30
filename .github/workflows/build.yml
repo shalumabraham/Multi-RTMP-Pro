@@ -138,7 +138,31 @@ jobs:
           EOF
 
           codesign --force --deep --sign - "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin"
-          pkgbuild --root pkg-root --identifier com.shalumathew.multirtmppro --version 1.0.0 Multi-RTMP-Pro-macOS-Installer.pkg
+
+          mkdir -p pkg-scripts
+          cat << 'EOF' > pkg-scripts/postinstall
+          #!/bin/bash
+          SYS_PLUGIN="/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin"
+          
+          xattr -cr "$SYS_PLUGIN" || true
+          codesign --force --deep --sign - "$SYS_PLUGIN" || true
+
+          CURRENT_USER=$(stat -f "%Su" /dev/console)
+          if [ -n "$CURRENT_USER" ] && [ "$CURRENT_USER" != "root" ]; then
+            USER_HOME=$(dscl . -read /Users/"$CURRENT_USER" NFSHomeDirectory | awk '{print $2}')
+            USER_PLUGINS="$USER_HOME/Library/Application Support/obs-studio/plugins"
+            mkdir -p "$USER_PLUGINS"
+            rm -rf "$USER_PLUGINS/multi-rtmp-pro.plugin"
+            cp -R "$SYS_PLUGIN" "$USER_PLUGINS/"
+            chown -R "$CURRENT_USER" "$USER_PLUGINS/multi-rtmp-pro.plugin"
+            xattr -cr "$USER_PLUGINS/multi-rtmp-pro.plugin" || true
+            codesign --force --deep --sign - "$USER_PLUGINS/multi-rtmp-pro.plugin" || true
+          fi
+          exit 0
+          EOF
+          chmod +x pkg-scripts/postinstall
+
+          pkgbuild --root pkg-root --scripts pkg-scripts --identifier com.shalumathew.multirtmppro --version 1.0.0 Multi-RTMP-Pro-macOS-Installer.pkg
 
       - name: Upload macOS Installer
         uses: actions/upload-artifact@v4
