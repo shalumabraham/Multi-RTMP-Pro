@@ -104,7 +104,7 @@ jobs:
       - name: Build macOS Plugin & PKG Installer
         run: |
           mkdir -p dummy_fw/AGL.framework
-          clang -dynamiclib -arch x86_64 -arch arm64 -x c /dev/null -o dummy_fw/AGL.framework/AGL
+          clang -dynamiclib -arch x86_64 -arch arm64 -install_name /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL -x c /dev/null -o dummy_fw/AGL.framework/AGL
           cmake -B build -DCMAKE_PREFIX_PATH="$Qt6_DIR" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
           cmake --build build --config Release
 
@@ -112,7 +112,6 @@ jobs:
           mkdir -p "$BUNDLE_DIR/MacOS"
           cp build/multi-rtmp-pro.so "$BUNDLE_DIR/MacOS/multi-rtmp-pro"
 
-          # Point Qt6 references to OBS Studio's bundled Qt frameworks
           for fw in QtWidgets QtGui QtCore; do
             install_name_tool -change "@rpath/$fw.framework/Versions/A/$fw" "@executable_path/../Frameworks/$fw.framework/Versions/A/$fw" "$BUNDLE_DIR/MacOS/multi-rtmp-pro" || true
           done
