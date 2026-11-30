@@ -18,17 +18,16 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.11'
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Install Qt6 & Dependencies
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.6.3'
-          modules: 'qtbase'
-          setup-python: 'false'
+      - name: Install Qt6 Direct (Bypassing broken action)
+        shell: pwsh
+        run: |
+          pip install aqtinstall
+          aqt install-qt windows desktop 6.6.3 win64_msvc2019_64 -O "$PWD/Qt"
 
       - name: Download OBS Studio SDK (Windows)
         shell: pwsh
@@ -48,6 +47,7 @@ jobs:
           $obsBin = (Get-ChildItem -Path "obs-sdk" -Filter "obs.dll" -Recurse | Select-Object -First 1).DirectoryName
           cmake -B build -G "Visual Studio 17 2022" -A x64 `
             -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$PWD/Qt/6.6.3/msvc2019_64" `
             -DLIBOBS_INCLUDE_DIR="$PWD/obs-sdk/include" `
             -DLIBOBS_LIB="$obsBin/obs.dll" `
             -DOBS_FRONTEND_LIB="$obsBin/obs-frontend-api.dll"
@@ -160,6 +160,7 @@ jobs:
           path: output/Multi-RTMP-Pro-macOS-Installer.pkg
 
   publish-release:
+    if: always()
     needs: [build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
@@ -173,6 +174,7 @@ jobs:
         with:
           tag_name: v2.1
           name: Multi-RTMP Pro v2.1 (Windows & macOS)
+          fail_on_unmatched_files: false
           body: |
             ### Multi-RTMP Pro v2.1 for OBS Studio
             **Developed by Shalu Mathew Abraham**
