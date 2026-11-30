@@ -5,18 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-if(APPLE)
-    set(OPENGL_opengl_LIBRARY "")
-    set(OPENGL_gl_LIBRARY "")
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-undefined,dynamic_lookup")
-    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-undefined,dynamic_lookup")
-endif()
-
 find_package(Qt6 REQUIRED COMPONENTS Widgets Core Gui)
-
-if(APPLE)
-    set_target_properties(Qt6::Gui PROPERTIES INTERFACE_LINK_OPTIONS "")
-endif()
 
 add_library(multi-rtmp-pro MODULE
     src/plugin-main.cpp
