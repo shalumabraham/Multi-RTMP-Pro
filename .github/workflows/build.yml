@@ -49,7 +49,7 @@ jobs:
       - name: Build Plugin
         shell: pwsh
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
+          cmake -B build -A x64 -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
           cmake --build build --config Release
 
       - name: Create Windows EXE Installer
