@@ -29,34 +29,48 @@ jobs:
           pip install aqtinstall ninja
           aqt install-qt windows desktop 6.6.3 win64_msvc2019_64 -O "$PWD/Qt"
 
-      - name: Download OBS Studio SDK (Windows)
+      - name: Download OBS Studio SDK & Generate .lib Files (Windows)
         shell: pwsh
         run: |
           $obsVersion = "31.0.1"
           Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/releases/download/$obsVersion/OBS-Studio-$obsVersion-Windows.zip" -OutFile "obs-win.zip"
           Expand-Archive -Path "obs-win.zip" -DestinationPath "obs-sdk" -Force
-          New-Item -ItemType Directory -Force -Path "obs-sdk/include"
+          New-Item -ItemType Directory -Force -Path "obs-sdk/include", "obs-libs", "obs-headers"
+
           Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/archive/refs/tags/$obsVersion.zip" -OutFile "obs-src.zip"
           Expand-Archive -Path "obs-src.zip" -DestinationPath "obs-src" -Force
           Copy-Item -Path "obs-src/obs-studio-$obsVersion/libobs/*" -Destination "obs-sdk/include/" -Recurse -Force
           Copy-Item -Path "obs-src/obs-studio-$obsVersion/UI/obs-frontend-api/*" -Destination "obs-sdk/include/" -Recurse -Force
+          Copy-Item -Path "obs-sdk/include/*" -Destination "obs-headers/" -Recurse -Force
+
+          function New-ImportLib($dllPath, $libOut) {
+            $exports = dumpbin /exports "$dllPath"
+            $defContent = @("LIBRARY $([System.IO.Path]::GetFileName($dllPath))", "EXPORTS")
+            foreach ($line in $exports) {
+              if ($line -match "^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(\S+)") {
+                $defContent += "    $($matches[1])"
+              }
+            }
+            $defFile = "$libOut.def"
+            $defContent | Set-Content -Path $defFile -Encoding Ascii
+            lib /def:$defFile /out:$libOut /machine:x64
+          }
+
+          $obsDll = (Get-ChildItem -Path "obs-sdk" -Filter "obs.dll" -Recurse | Select-Object -First 1).FullName
+          $frontDll = (Get-ChildItem -Path "obs-sdk" -Filter "obs-frontend-api.dll" -Recurse | Select-Object -First 1).FullName
+
+          New-ImportLib $obsDll "$PWD/obs-libs/obs.lib"
+          New-ImportLib $frontDll "$PWD/obs-libs/obs-frontend-api.lib"
 
       - name: Configure & Build Plugin (Windows)
         shell: pwsh
         run: |
-          $obsBin = (Get-ChildItem -Path "obs-sdk" -Filter "obs.dll" -Recurse | Select-Object -First 1).DirectoryName
-          
-          # Fix for missing .lib files error in CMake
-          New-Item -ItemType Directory -Force -Path "obs-libs"
-          Copy-Item -Path "$obsBin\obs.lib" -Destination "obs-libs\obs.lib" -ErrorAction SilentlyContinue
-          Copy-Item -Path "$obsBin\obs-frontend-api.lib" -Destination "obs-libs\obs-frontend-api.lib" -ErrorAction SilentlyContinue
-
           cmake -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_PREFIX_PATH="$PWD/Qt/6.6.3/msvc2019_64" `
             -DLIBOBS_INCLUDE_DIR="$PWD/obs-sdk/include" `
-            -DLIBOBS_LIB="$obsBin/obs.lib" `
-            -DOBS_FRONTEND_LIB="$obsBin/obs-frontend-api.lib"
+            -DLIBOBS_LIB="$PWD/obs-libs/obs.lib" `
+            -DOBS_FRONTEND_LIB="$PWD/obs-libs/obs-frontend-api.lib"
           cmake --build build --config Release
 
       - name: Package Windows Installer (.exe)
@@ -89,7 +103,7 @@ jobs:
           path: output/Multi-RTMP-Pro-Windows-Setup.exe
 
   build-macos:
-    runs-on: macos-13
+    runs-on: macos-15
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -111,7 +125,7 @@ jobs:
           cp -R "/Volumes/OBSArm/OBS.app" ./OBSArm.app
           hdiutil detach /Volumes/OBSArm
 
-          mkdir -p obs-deps/lib obs-deps/include
+          mkdir -p obs-deps/lib obs-deps/include obs-headers
           lipo -create \
             "./OBSIntel.app/Contents/Frameworks/libobs.framework/libobs" \
             "./OBSArm.app/Contents/Frameworks/libobs.framework/libobs" \
@@ -125,6 +139,7 @@ jobs:
           tar -xzf obs-src.tar.gz
           cp -R obs-studio-${OBS_VER}/libobs/* obs-deps/include/
           cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-deps/include/
+          cp -R obs-deps/include/* obs-headers/
 
       - name: Configure & Build Plugin (macOS)
         run: |
@@ -212,4 +227,3 @@ jobs:
           files: |
             artifacts/Multi-RTMP-Pro-Windows-Setup/Multi-RTMP-Pro-Windows-Setup.exe
             artifacts/Multi-RTMP-Pro-macOS-Installer/Multi-RTMP-Pro-macOS-Installer.pkg
-
