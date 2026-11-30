@@ -1,15 +1,21 @@
-name: Build Multi-RTMP Pro
+name: Build & Release Installers
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Setup MSVC & Tools
+        uses: ilammy/msvc-dev-cmd@v1
 
       - name: Setup Qt6
         uses: jurplel/install-qt-action@v4
@@ -19,21 +25,59 @@ jobs:
           target: 'desktop'
           arch: 'win64_msvc2019_64'
 
-      - name: Download OBS Studio SDK
+      - name: Prepare OBS SDK
+        shell: pwsh
         run: |
           Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/releases/download/30.2.3/OBS-Studio-30.2.3-Windows.zip" -OutFile "obs.zip"
-          Expand-Archive -Path "obs.zip" -DestinationPath "obs-sdk"
+          Expand-Archive -Path "obs.zip" -DestinationPath "obs-bin"
 
-      - name: Configure & Build
+          Invoke-WebRequest -Uri "https://github.com/obsproject/obs-studio/archive/refs/tags/30.2.3.zip" -OutFile "obs-src.zip"
+          Expand-Archive -Path "obs-src.zip" -DestinationPath "obs-src"
+
+          New-Item -ItemType Directory -Force -Path "obs-headers/libobs", "obs-headers/UI/obs-frontend-api", "obs-libs"
+          Copy-Item "obs-src/obs-studio-30.2.3/libobs/*" -Destination "obs-headers/libobs/" -Recurse
+          Copy-Item "obs-src/obs-studio-30.2.3/UI/obs-frontend-api/*" -Destination "obs-headers/UI/obs-frontend-api/" -Recurse
+          Set-Content -Path "obs-headers/libobs/obsconfig.h" -Value '#pragma once`n#define OBS_VERSION "30.2.3"'
+
+          foreach ($dll in @("obs", "obs-frontend-api")) {
+            $dllPath = "obs-bin/bin/64bit/$dll.dll"
+            $exports = dumpbin /EXPORTS $dllPath | Select-String "^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(\S+)" | ForEach-Object { $_.Matches.Groups[1].Value }
+            @("LIBRARY $dll", "EXPORTS") + $exports | Set-Content "obs-libs/$dll.def"
+            lib /def:"obs-libs/$dll.def" /out:"obs-libs/$dll.lib" /machine:x64
+          }
+
+      - name: Build Plugin
         run: |
           cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
           cmake --build build --config Release
 
-      - name: Upload Windows Plugin
+      - name: Create Windows EXE Installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y
+          $iss = @"
+          [Setup]
+          AppName=Multi-RTMP Pro
+          AppVersion=1.0.0
+          AppPublisher=Shalu Mathew Abraham
+          DefaultDirName={commonpf}\obs-studio\obs-plugins\64bit
+          DisableDirPage=yes
+          OutputDir=installer
+          OutputBaseFilename=Multi-RTMP-Pro-Windows-Setup
+          Compression=lzma
+          SolidCompression=yes
+
+          [Files]
+          Source: "build\Release\multi-rtmp-pro.dll"; DestDir: "{app}"; Flags: ignoreversion
+          "@
+          Set-Content -Path "setup.iss" -Value $iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" setup.iss
+
+      - name: Upload Windows Installer
         uses: actions/upload-artifact@v4
         with:
-          name: Multi-RTMP-Pro-Windows
-          path: build/Release/multi-rtmp-pro.dll
+          name: Multi-RTMP-Pro-Windows-Setup
+          path: installer/Multi-RTMP-Pro-Windows-Setup.exe
 
   build-macos:
     runs-on: macos-latest
@@ -47,14 +91,49 @@ jobs:
           host: 'mac'
           target: 'desktop'
 
-      - name: Package macOS Source Bundle
+      - name: Prepare OBS Headers
         run: |
-          mkdir -p release-mac
-          cp -r src CMakeLists.txt README.md release-mac/
+          curl -L "https://github.com/obsproject/obs-studio/archive/refs/tags/30.2.3.zip" -o obs-src.zip
+          unzip -q obs-src.zip
+          mkdir -p obs-headers/libobs obs-headers/UI/obs-frontend-api
+          cp -r obs-studio-30.2.3/libobs/* obs-headers/libobs/
+          cp -r obs-studio-30.2.3/UI/obs-frontend-api/* obs-headers/UI/obs-frontend-api/
+          printf '#pragma once\n#define OBS_VERSION "30.2.3"\n' > obs-headers/libobs/obsconfig.h
 
-      - name: Upload macOS Bundle
+      - name: Build macOS Plugin & PKG Installer
+        run: |
+          cmake -B build -DCMAKE_PREFIX_PATH="$Qt6_DIR" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
+          cmake --build build --config Release
+          mkdir -p pkg-root/Library/Application\ Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS
+          cp build/multi-rtmp-pro.so pkg-root/Library/Application\ Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro
+          pkgbuild --root pkg-root --identifier com.shalumathew.multirtmppro --version 1.0.0 Multi-RTMP-Pro-macOS-Installer.pkg
+
+      - name: Upload macOS Installer
         uses: actions/upload-artifact@v4
         with:
-          name: Multi-RTMP-Pro-macOS
-          path: release-mac/
+          name: Multi-RTMP-Pro-macOS-Installer
+          path: Multi-RTMP-Pro-macOS-Installer.pkg
 
+  publish-release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish Direct Download Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Multi-RTMP Pro v1.0.0 (Windows & macOS)
+          body: |
+            ### Multi-RTMP Pro for OBS Studio
+            **Developed by Shalu Mathew Abraham**
+
+            Download the installer for your system below and double-click to install:
+            - **Windows:** `Multi-RTMP-Pro-Windows-Setup.exe`
+            - **macOS:** `Multi-RTMP-Pro-macOS-Installer.pkg`
+          files: |
+            artifacts/Multi-RTMP-Pro-Windows-Setup/Multi-RTMP-Pro-Windows-Setup.exe
+            artifacts/Multi-RTMP-Pro-macOS-Installer/Multi-RTMP-Pro-macOS-Installer.pkg
