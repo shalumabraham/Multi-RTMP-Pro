@@ -5,8 +5,6 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(libobs REQUIRED)
-find_package(obs-frontend-api REQUIRED)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Core Gui)
 
 add_library(multi-rtmp-pro MODULE
@@ -15,12 +13,22 @@ add_library(multi-rtmp-pro MODULE
     src/rtmp-dock.cpp
 )
 
-target_link_libraries(multi-rtmp-pro PRIVATE
-    OBS::libobs
-    OBS::obs-frontend-api
-    Qt6::Widgets
-    Qt6::Core
-    Qt6::Gui
+target_include_directories(multi-rtmp-pro PRIVATE
+    "${CMAKE_SOURCE_DIR}/obs-headers/libobs"
+    "${CMAKE_SOURCE_DIR}/obs-headers/UI/obs-frontend-api"
 )
+
+if(WIN32)
+    target_link_libraries(multi-rtmp-pro PRIVATE
+        "${CMAKE_SOURCE_DIR}/obs-libs/obs.lib"
+        "${CMAKE_SOURCE_DIR}/obs-libs/obs-frontend-api.lib"
+        Qt6::Widgets Qt6::Core Qt6::Gui
+    )
+elseif(APPLE)
+    target_link_options(multi-rtmp-pro PRIVATE "-undefined" "dynamic_lookup")
+    target_link_libraries(multi-rtmp-pro PRIVATE
+        Qt6::Widgets Qt6::Core Qt6::Gui
+    )
+endif()
 
 set_target_properties(multi-rtmp-pro PROPERTIES PREFIX "")
