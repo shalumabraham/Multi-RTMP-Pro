@@ -105,10 +105,40 @@ jobs:
         run: |
           mkdir -p dummy_fw/AGL.framework
           clang -dynamiclib -arch x86_64 -arch arm64 -x c /dev/null -o dummy_fw/AGL.framework/AGL
-          cmake -B build -DCMAKE_PREFIX_PATH="$Qt6_DIR" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_SHARED_LINKER_FLAGS="-F$PWD/dummy_fw -Wl,-undefined,dynamic_lookup"
+          cmake -B build -DCMAKE_PREFIX_PATH="$Qt6_DIR" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
           cmake --build build --config Release
-          mkdir -p pkg-root/Library/Application\ Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS
-          cp build/multi-rtmp-pro.so pkg-root/Library/Application\ Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro
+
+          BUNDLE_DIR="pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents"
+          mkdir -p "$BUNDLE_DIR/MacOS"
+          cp build/multi-rtmp-pro.so "$BUNDLE_DIR/MacOS/multi-rtmp-pro"
+
+          # Point Qt6 references to OBS Studio's bundled Qt frameworks
+          for fw in QtWidgets QtGui QtCore; do
+            install_name_tool -change "@rpath/$fw.framework/Versions/A/$fw" "@executable_path/../Frameworks/$fw.framework/Versions/A/$fw" "$BUNDLE_DIR/MacOS/multi-rtmp-pro" || true
+          done
+
+          cat << 'EOF' > "$BUNDLE_DIR/Info.plist"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key>
+            <string>multi-rtmp-pro</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.shalumathew.multirtmppro</string>
+            <key>CFBundleName</key>
+            <string>Multi-RTMP Pro</string>
+            <key>CFBundlePackageType</key>
+            <string>BNDL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>1.0.0</string>
+            <key>CFBundleVersion</key>
+            <string>1.0.0</string>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin"
           pkgbuild --root pkg-root --identifier com.shalumathew.multirtmppro --version 1.0.0 Multi-RTMP-Pro-macOS-Installer.pkg
 
       - name: Upload macOS Installer
