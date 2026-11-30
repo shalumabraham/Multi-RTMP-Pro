@@ -28,6 +28,7 @@ jobs:
         with:
           version: '6.6.3'
           modules: 'qtbase'
+          setup-python: 'false'
 
       - name: Download OBS Studio SDK (Windows)
         shell: pwsh
