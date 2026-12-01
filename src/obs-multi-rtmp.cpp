@@ -265,7 +265,7 @@ public:
         );
         layout_->addWidget(outputsContainer_);
 
-        // donate
+        // Instagram
         if (std::string("\xe5\xa4\x9a\xe8\xb7\xaf\xe6\x8e\xa8\xe6\xb5\x81") == obs_module_text("Title"))
         {
             auto cr = new QWidget(container_);
@@ -311,18 +311,18 @@ public:
                     "0hEm3CGv7dYhDkdQGr0cOJxxquMM02GI44g+tKiqwwZVd4HugjHfOKxeEYvQ9jVOKawzrRnQkQSf4Yz"
                     "EeasiWHhwfYNF8WkIscc985pKCaGSzA9S6eGAmpMvRlFzonBLZ6qFp8nyhxSM/IP+3x2arDwc/kHxnM"
                     "tm62qBBUAAAAASUVORK5CYII=";
-                auto donateWnd = new QDialog();
-                donateWnd->setWindowTitle(u8"赞助");
-                QTabWidget* tab = new QTabWidget(donateWnd);
-                auto redbagQr = new QLabel(donateWnd);
+                auto InstagramWnd = new QDialog();
+                InstagramWnd->setWindowTitle(u8"赞助");
+                QTabWidget* tab = new QTabWidget(InstagramWnd);
+                auto redbagQr = new QLabel(InstagramWnd);
                 auto redbagQrBmp = QPixmap::fromImage(QImage::fromData(QByteArray::fromBase64(QByteArray::fromRawData(redbagpng, sizeof(redbagpng) - 1)), "png"));
                 redbagQr->setPixmap(redbagQrBmp);
                 tab->addTab(redbagQr, u8"支付宝领红包");
-                auto aliQr = new QLabel(donateWnd);
+                auto aliQr = new QLabel(InstagramWnd);
                 auto aliQrBmp = QPixmap::fromImage(QImage::fromData(QByteArray::fromBase64(QByteArray::fromRawData(alipaypng, sizeof(alipaypng) - 1)), "png"));
                 aliQr->setPixmap(aliQrBmp);
                 tab->addTab(aliQr, u8"支付宝打赏");
-                auto weQr = new QLabel(donateWnd);
+                auto weQr = new QLabel(InstagramWnd);
                 auto weQrBmp = QPixmap::fromImage(QImage::fromData(QByteArray::fromBase64(QByteArray::fromRawData(wechatpng, sizeof(wechatpng) - 1)), "png"));
                 weQr->setPixmap(weQrBmp);
                 tab->addTab(weQr, u8"微信打赏");
@@ -330,18 +330,18 @@ public:
                 auto layout = new QGridLayout();
                 layout->setRowStretch(0, 1);
                 layout->setColumnStretch(0, 1);
-                layout->addWidget(new QLabel(u8"打赏并非购买，不提供退款。", donateWnd), 0, 0);
+                layout->addWidget(new QLabel(u8"打赏并非购买，不提供退款。", InstagramWnd), 0, 0);
                 layout->addWidget(tab, 1, 0);
-                donateWnd->setLayout(layout);
-                donateWnd->setMinimumWidth(360);
-                donateWnd->exec();
+                InstagramWnd->setLayout(layout);
+                InstagramWnd->setMinimumWidth(360);
+                InstagramWnd->exec();
             });
 
             layout_->addWidget(cr);
         }
         else
         {
-            auto label = new QLabel(u8"<p>This plugin is provided for free. <br>Author: SoraYuki (<a href=\"https://paypal.me/sorayuki0\">donate</a>) </p>", container_);
+            auto label = new QLabel(u8"<p>This plugin is provided for free. <br>Author: Shalum Abraham (<a href=\"https://www.instagram.com/shalumabraham/\">Instagram</a>) </p>", container_);
             label->setTextFormat(Qt::RichText);
             label->setTextInteractionFlags(Qt::TextBrowserInteraction);
             label->setOpenExternalLinks(true);
@@ -646,7 +646,7 @@ bool obs_module_load()
         dock
     );
 
-    blog(LOG_INFO, TAG "version: %s by SoraYuki https://github.com/sorayuki/obs-multi-rtmp/", PLUGIN_VERSION);
+    blog(LOG_INFO, TAG "version: %s by Shalum Abraham https://github.com/sorayuki/obs-multi-rtmp/", PLUGIN_VERSION);
 
     obs_frontend_add_event_callback(
         [](enum obs_frontend_event event, void *private_data) {

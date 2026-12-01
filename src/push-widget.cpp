@@ -1,3 +1,5 @@
+#include <QSpinBox>
+#include <QFrame>
 #include "pch.h"
 #include "helpers.h"
 #include <regex>
@@ -286,6 +288,9 @@ class PushWidgetImpl : public PushWidget, public IOBSOutputEventHanlder
     OutputTargetConfigPtr config_;
 
     QPushButton* btn_ = 0;
+    QPushButton* stop_btn_ = 0;
+    QSpinBox* bitrate_spin_ = 0;
+    QLabel* bitrate_info_ = 0;
     QLabel* name_ = 0;
     QLabel* msg_ = 0;
     QLabel* status_dot_ = 0;
@@ -742,6 +747,68 @@ class PushWidgetImpl : public PushWidget, public IOBSOutputEventHanlder
         status_dot_->setStyleSheet(QString("color: %1;").arg(color));
     }
 
+
+    void UpdateButtonStates(bool runningOrConnecting)
+    {
+        if (btn_) {
+            btn_->setText(obs_module_text("Btn.Start"));
+            btn_->setEnabled(!runningOrConnecting);
+        }
+        if (stop_btn_) {
+            stop_btn_->setText(obs_module_text("Status.Stop"));
+            stop_btn_->setEnabled(runningOrConnecting);
+        }
+    }
+
+    void ApplyLiveBitrate(int kbps)
+    {
+        if (!config_ || !config_->videoConfig.has_value())
+            return;
+        auto configId = *config_->videoConfig;
+        if (configId.empty() || configId == OBS_STREAMING_ENC_PLACEHOLDER || configId == OBS_RECORDING_ENC_PLACEHOLDER)
+            return;
+
+        auto& global = GlobalMultiOutputConfig();
+        auto videoConfig = global.FindVideoConfig(configId);
+        if (!videoConfig)
+            return;
+
+        auto oldParams = videoConfig->encoderParams;
+        videoConfig->encoderParams["bitrate"] = kbps;
+        SaveMultiOutputConfig();
+
+        OBSEncoderAutoRelease encoder = obs_get_encoder_by_name(("multi-rtmp-venc" + configId).c_str());
+        if (encoder) {
+            UpdateEncoderSettings(encoder, oldParams, videoConfig->encoderParams, "video encoder");
+        }
+    }
+
+    void RefreshBitrateWidget()
+    {
+        if (!bitrate_spin_ || !bitrate_info_ || !config_)
+            return;
+        auto configId = config_->videoConfig.value_or(OBS_STREAMING_ENC_PLACEHOLDER);
+        if (configId.empty() || configId == OBS_STREAMING_ENC_PLACEHOLDER || configId == OBS_RECORDING_ENC_PLACEHOLDER) {
+            bitrate_spin_->setVisible(false);
+            bitrate_info_->setText("Encoder: OBS Main");
+            bitrate_info_->setVisible(true);
+            return;
+        }
+        auto videoConfig = GlobalMultiOutputConfig().FindVideoConfig(configId);
+        if (!videoConfig) {
+            bitrate_spin_->setVisible(false);
+            bitrate_info_->setVisible(false);
+            return;
+        }
+        int currentBitrate = videoConfig->encoderParams.value("bitrate", 2500);
+        bitrate_spin_->blockSignals(true);
+        bitrate_spin_->setValue(currentBitrate);
+        bitrate_spin_->blockSignals(false);
+        bitrate_spin_->setVisible(true);
+        bitrate_info_->setText("Bitrate:");
+        bitrate_info_->setVisible(true);
+    }
+
     OBS_MULTI_RTMP_DEFINE_WEAK_THIS()
 
     template <typename Task>
@@ -778,7 +845,21 @@ public:
             UpdateStreamStatus();
         });
 
+        setStyleSheet(
+            "QWidget#push-widget { background-color: #1c2028; border: 1px solid #2e3440; border-radius: 8px; padding: 6px; }"
+            "QLabel { color: #eceff4; background: transparent; }"
+            "QPushButton#btn-start { background-color: #2ecc71; color: #0f1419; font-weight: bold; border: none; border-radius: 5px; padding: 5px 10px; }"
+            "QPushButton#btn-start:hover { background-color: #27ae60; }"
+            "QPushButton#btn-start:disabled { background-color: #3b4252; color: #7b8496; }"
+            "QPushButton#btn-stop { background-color: #e74c3c; color: #ffffff; font-weight: bold; border: none; border-radius: 5px; padding: 5px 10px; }"
+            "QPushButton#btn-stop:hover { background-color: #c0392b; }"
+            "QPushButton#btn-stop:disabled { background-color: #3b4252; color: #7b8496; }"
+            "QSpinBox { background-color: #252a34; color: #00d2ff; border: 1px solid #3b4252; border-radius: 4px; padding: 2px 6px; font-weight: bold; }"
+        );
+
         auto layout = new QGridLayout(this);
+        layout->setContentsMargins(8, 8, 8, 8);
+        layout->setVerticalSpacing(6);
 
         layout->addWidget(enabled_cb_ = new QCheckBox(this), 0, 0);
         enabled_cb_->setToolTip(obs_module_text("Target.Enabled"));
@@ -786,38 +867,65 @@ public:
             SetEnabled(checked);
         });
 
-        // Status dot hugs the title: both live in a zero-spacing row layout.
         auto titleWidget = new QWidget(this);
         auto titleLayout = new QHBoxLayout(titleWidget);
         titleLayout->setContentsMargins(0, 0, 0, 0);
-        titleLayout->setSpacing(0);
+        titleLayout->setSpacing(6);
         titleLayout->addWidget(status_dot_ = new QLabel(u8"●", this));
-        titleLayout->addWidget(name_ = new QLabel(obs_module_text("NewStreaming"), this));
+        name_ = new QLabel(obs_module_text("NewStreaming"), this);
+        name_->setStyleSheet("font-weight: bold; font-size: 13px;");
+        titleLayout->addWidget(name_);
         titleLayout->addStretch(1);
         layout->addWidget(titleWidget, 0, 1);
 
-        // Start/Stop shares the title row, pushed to the right edge.
-        layout->addWidget(btn_ = new QPushButton(obs_module_text("Btn.Start"), this), 0, 2);
+        // Separate Start & Stop buttons so active state turns Start grey
+        auto btnRow = new QWidget(this);
+        auto btnLayout = new QHBoxLayout(btnRow);
+        btnLayout->setContentsMargins(0, 0, 0, 0);
+        btnLayout->setSpacing(5);
+
+        btn_ = new QPushButton(obs_module_text("Btn.Start"), this);
+        btn_->setObjectName("btn-start");
         QObject::connect(btn_, &QPushButton::clicked, [this]() {
-            StartStop();
+            StartStreaming();
         });
 
-        // Keep the button usable in narrow docks across OBS themes.
-        btn_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
-        btn_->setMinimumHeight(btn_->fontMetrics().height() + 8);
-        {
-            auto fm = btn_->fontMetrics();
-            auto startW = fm.horizontalAdvance(QString::fromUtf8(obs_module_text("Btn.Start")));
-            auto stopW = fm.horizontalAdvance(QString::fromUtf8(obs_module_text("Status.Stop")));
-            btn_->setMinimumWidth((startW > stopW ? startW : stopW) + 24);
-        }
-        // Title takes the remaining space so the button stays compact.
+        stop_btn_ = new QPushButton(obs_module_text("Status.Stop"), this);
+        stop_btn_->setObjectName("btn-stop");
+        stop_btn_->setEnabled(false);
+        QObject::connect(stop_btn_, &QPushButton::clicked, [this]() {
+            StopStreaming();
+        });
+
+        btnLayout->addWidget(btn_);
+        btnLayout->addWidget(stop_btn_);
+        layout->addWidget(btnRow, 0, 2);
         layout->setColumnStretch(1, 1);
 
-        // Message text: keep it from soaking up spare height, otherwise the
-        // item grows taller than its content.
-        layout->addWidget(msg_ = new QLabel(u8"", this), 1, 0, 1, 3);
+        // Direct Bitrate control row right on the main dock
+        auto bitrateRow = new QWidget(this);
+        auto bitrateLayout = new QHBoxLayout(bitrateRow);
+        bitrateLayout->setContentsMargins(20, 0, 0, 0);
+        bitrateLayout->setSpacing(6);
+        bitrate_info_ = new QLabel("Bitrate:", this);
+        bitrate_info_->setStyleSheet("color: #a3be8c; font-size: 11px;");
+        bitrate_spin_ = new QSpinBox(this);
+        bitrate_spin_->setRange(300, 50000);
+        bitrate_spin_->setSingleStep(250);
+        bitrate_spin_->setSuffix(" kbps");
+        bitrate_spin_->setToolTip("Adjust target video bitrate directly");
+        QObject::connect(bitrate_spin_, QOverload<int>::of(&QSpinBox::valueChanged), [this](int val) {
+            ApplyLiveBitrate(val);
+        });
+        bitrateLayout->addWidget(bitrate_info_);
+        bitrateLayout->addWidget(bitrate_spin_);
+        bitrateLayout->addStretch(1);
+        layout->addWidget(bitrateRow, 1, 0, 1, 3);
+
+        // Status / Live stats text
+        layout->addWidget(msg_ = new QLabel(u8"", this), 2, 0, 1, 3);
         msg_->setWordWrap(true);
+        msg_->setStyleSheet("color: #88c0d0; font-size: 11px;");
         msg_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
 
         LoadConfig();
@@ -1008,6 +1116,7 @@ public:
         name_->setText(QString::fromUtf8(config_->name));
         if (enabled_cb_)
             enabled_cb_->setChecked(config_->enabled);
+        RefreshBitrateWidget();
     }
 
     void UpdateConfig(const MultiOutputConfig& newConfig, GlobalConfigUpdateContext& context) override
@@ -1161,8 +1270,7 @@ public:
             isConnecting_ = true;
             isReconnecting_ = false;
             lastErrorCode_ = 0;
-            btn_->setText(obs_module_text("Status.Stop"));
-            btn_->setEnabled(true);
+            UpdateButtonStates(true);
             SetMsg(obs_module_text("Status.Connecting"));
             UpdateStatusDot();
         });
@@ -1174,8 +1282,7 @@ public:
             isStarting_ = false;
             isConnecting_ = false;
             isReconnecting_ = false;
-            btn_->setText(obs_module_text("Status.Stop"));
-            btn_->setEnabled(true);
+            UpdateButtonStates(true);
             SetMsg(obs_module_text("Status.Streaming"));
 
             ResetInfo();
@@ -1190,8 +1297,7 @@ public:
             timer_->stop();
             isReconnecting_ = true;
 
-            btn_->setText(obs_module_text("Status.Stop"));
-            btn_->setEnabled(true);
+            UpdateButtonStates(true);
             SetMsg(obs_module_text("Status.Reconnecting"));
             UpdateStatusDot();
         });
@@ -1201,8 +1307,7 @@ public:
     {
         RunInUIThread([this]() {
             isReconnecting_ = false;
-            btn_->setText(obs_module_text("Status.Stop"));
-            btn_->setEnabled(true);
+            UpdateButtonStates(true);
             SetMsg(obs_module_text("Status.Streaming"));
 
             ResetInfo();
@@ -1216,8 +1321,7 @@ public:
         RunInUIThread([this]() {
             timer_->stop();
 
-            btn_->setText(obs_module_text("Status.Stop"));
-            btn_->setEnabled(true);
+            UpdateButtonStates(true);
             SetMsg(obs_module_text("Status.Stopping"));
         });
     }
@@ -1238,8 +1342,7 @@ public:
             ResetInfo();
             timer_->stop();
 
-            btn_->setText(obs_module_text("Btn.Start"));
-            btn_->setEnabled(true);
+            UpdateButtonStates(false);
             SetMsg(u8"");
 
             switch(code)
