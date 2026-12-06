@@ -10,7 +10,10 @@
 #include <QFile>
 #include <QDir>
 #include <QStandardPaths>
+#include <QSaveFile>
 #include <QMessageBox>
+#include <obs-module.h>
+#include <util/platform.h>
 
 MultiRtmpDock::MultiRtmpDock(QWidget *parent) : QWidget(parent) {
     setupUi();
@@ -91,6 +94,7 @@ void MultiRtmpDock::setupUi() {
 
     syncMainCheck = new QCheckBox("Auto-Start / Stop with OBS Main Stream");
     syncMainCheck->setChecked(true);
+    connect(syncMainCheck, &QCheckBox::toggled, this, [this](bool) { saveConfig(); });
     syncMainCheck->setStyleSheet("color: #CBD5E1; font-size: 12px;");
     layout->addWidget(syncMainCheck);
 
@@ -528,12 +532,50 @@ void MultiRtmpDock::refreshList() {
     updateTopStatusBar();
 }
 
+static QString getObsPluginConfigFile() {
+    char *dir = obs_module_config_path("");
+    if (dir) {
+        os_mkdirs(dir);
+        bfree(dir);
+    }
+    char *file = obs_module_config_path("multi_rtmp_pro_v2.json");
+    if (file) {
+        QString path = QString::fromUtf8(file);
+        bfree(file);
+        return path;
+    }
+    QString fallbackDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(fallbackDir);
+    return fallbackDir + "/multi_rtmp_pro_v2.json";
+}
+
 void MultiRtmpDock::loadConfig() {
-    QString dirPath = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-    QFile file(dirPath + "/multi_rtmp_pro_v2.json");
+    QString cfgPath = getObsPluginConfigFile();
+    QFile file(cfgPath);
+
+    // Fallback: migrate from legacy QStandardPaths location if present
+    if (!file.exists()) {
+        QString legacyPath = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/multi_rtmp_pro_v2.json";
+        if (QFile::exists(legacyPath)) {
+            QFile::copy(legacyPath, cfgPath);
+        }
+    }
+
     if (!file.open(QIODevice::ReadOnly)) return;
 
-    QJsonArray arr = QJsonDocument::fromJson(file.readAll()).array();
+    QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    QJsonArray arr;
+    if (doc.isObject()) {
+        QJsonObject root = doc.object();
+        if (root.contains("syncMain") && syncMainCheck) {
+            syncMainCheck->setChecked(root["syncMain"].toBool(true));
+        }
+        arr = root["targets"].toArray();
+    } else if (doc.isArray()) {
+        arr = doc.array();
+    }
+
+    targets.clear();
     for (const auto &val : arr) {
         QJsonObject obj = val.toObject();
         StreamTarget t;
@@ -548,9 +590,8 @@ void MultiRtmpDock::loadConfig() {
 }
 
 void MultiRtmpDock::saveConfig() {
-    QString dirPath = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-    QDir().mkpath(dirPath);
-    QFile file(dirPath + "/multi_rtmp_pro_v2.json");
+    QString cfgPath = getObsPluginConfigFile();
+    QSaveFile file(cfgPath);
     if (!file.open(QIODevice::WriteOnly)) return;
 
     QJsonArray arr;
@@ -564,11 +605,24 @@ void MultiRtmpDock::saveConfig() {
         obj["audioTrack"] = t.audioTrack;
         arr.append(obj);
     }
-    file.write(QJsonDocument(arr).toJson());
+
+    QJsonObject root;
+    root["syncMain"] = syncMainCheck ? syncMainCheck->isChecked() : true;
+    root["targets"] = arr;
+
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    file.commit();
 }
 
 void MultiRtmpDock::onFrontendEvent(enum obs_frontend_event event, void *private_data) {
     auto *dock = static_cast<MultiRtmpDock *>(private_data);
+    if (!dock) return;
+
+    if (event == OBS_FRONTEND_EVENT_EXIT) {
+        dock->saveConfig();
+        return;
+    }
+
     if (!dock->syncMainCheck->isChecked()) return;
 
     if (event == OBS_FRONTEND_EVENT_STREAMING_STARTED) {
