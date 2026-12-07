@@ -1,4 +1,4 @@
-name: Build & Release Installers
+name: Build & Release Windows ZIP
 
 on:
   push:
@@ -75,159 +75,76 @@ jobs:
             -DOBS_FRONTEND_LIB="$PWD/obs-libs/obs-frontend-api.lib"
           cmake --build build --config Release
 
-      - name: Package Windows Installer (.exe)
+      - name: Package Portable Windows ZIP with Instructions
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "dist/obs-plugins/64bit"
+          New-Item -ItemType Directory -Force -Path "release-pkg/Multi-RTMP-Pro/bin/64bit"
           $dllPath = (Get-ChildItem -Path "build" -Filter "multi-rtmp-pro.dll" -Recurse | Select-Object -First 1).FullName
-          Copy-Item -Path "$dllPath" -Destination "dist/obs-plugins/64bit/multi-rtmp-pro.dll" -Force
-          $iss = @"
-          [Setup]
-          AppName=Multi-RTMP Pro
-          AppVersion=2.1
-          DefaultDirName={commonpf}\obs-studio
-          DisableDirPage=no
-          OutputDir=output
-          OutputBaseFilename=Multi-RTMP-Pro-Windows-Setup
-          Compression=lzma2
-          SolidCompression=yes
+          Copy-Item -Path "$dllPath" -Destination "release-pkg/Multi-RTMP-Pro/bin/64bit/multi-rtmp-pro.dll" -Force
 
-          [Files]
-          Source: "dist\obs-plugins\64bit\multi-rtmp-pro.dll"; DestDir: "{app}\obs-plugins\64bit"; Flags: ignoreversion
+          $readme = @"
+          ============================================================
+            MULTI-RTMP PRO v2.2 - WINDOWS INSTALLATION GUIDE
+            Developed by Shalu Mathew Abraham
+          ============================================================
+
+          No installer or admin setup required! Follow these 4 steps:
+
+          1. Close OBS Studio completely if it is currently running.
+          2. Extract this ZIP file so you can see the "Multi-RTMP-Pro" folder.
+          3. Press [Win + R] on your keyboard, paste the path below, and press Enter:
+
+             %ProgramData%\obs-studio\plugins
+
+             (Note: If Windows says the folder does not exist, open C:\ProgramData
+              and create the folders: obs-studio\plugins)
+
+          4. Copy the entire "Multi-RTMP-Pro" folder into that "plugins" folder.
+             Final path check:
+             C:\ProgramData\obs-studio\plugins\Multi-RTMP-Pro\bin\64bit\multi-rtmp-pro.dll
+
+          5. Open OBS Studio -> Click "Docks" in the top menu -> Select "Multi-RTMP Pro".
+          ============================================================
           "@
-          Set-Content -Path "installer.iss" -Value $iss
-          iscc installer.iss
+          Set-Content -Path "release-pkg/HOW_TO_INSTALL.txt" -Value $readme -Encoding UTF8
 
-      - name: Upload Windows Artifact
+          New-Item -ItemType Directory -Force -Path "output"
+          Compress-Archive -Path "release-pkg/*" -DestinationPath "output/Multi-RTMP-Pro-Windows.zip" -Force
+
+      - name: Upload Windows ZIP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Multi-RTMP-Pro-Windows-Setup
-          path: output/Multi-RTMP-Pro-Windows-Setup.exe
-
-  build-macos:
-    runs-on: macos-13
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Install Build Tools & Qt6
-        run: |
-          brew install cmake ninja qt@6
-
-      - name: Download OBS Studio & Headers (macOS)
-        run: |
-          OBS_VER="30.2.3"
-          curl -fL "https://github.com/obsproject/obs-studio/releases/download/${OBS_VER}/OBS-Studio-${OBS_VER}-macOS-Intel.dmg" -o obs-intel.dmg
-          hdiutil attach obs-intel.dmg -mountpoint /Volumes/OBSIntel
-          cp -R "/Volumes/OBSIntel/OBS.app" ./OBSIntel.app
-          hdiutil detach /Volumes/OBSIntel
-
-          curl -fL "https://github.com/obsproject/obs-studio/releases/download/${OBS_VER}/OBS-Studio-${OBS_VER}-macOS-Apple.dmg" -o obs-arm.dmg
-          hdiutil attach obs-arm.dmg -mountpoint /Volumes/OBSArm
-          cp -R "/Volumes/OBSArm/OBS.app" ./OBSArm.app
-          hdiutil detach /Volumes/OBSArm
-
-          mkdir -p obs-deps/lib obs-deps/include obs-headers/libobs obs-headers/UI/obs-frontend-api
-          lipo -create \
-            "./OBSIntel.app/Contents/Frameworks/libobs.framework/libobs" \
-            "./OBSArm.app/Contents/Frameworks/libobs.framework/libobs" \
-            -output "$PWD/obs-deps/lib/libobs.dylib"
-          lipo -create \
-            "./OBSIntel.app/Contents/Frameworks/obs-frontend-api.dylib" \
-            "./OBSArm.app/Contents/Frameworks/obs-frontend-api.dylib" \
-            -output "$PWD/obs-deps/lib/obs-frontend-api.dylib"
-
-          curl -fL "https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VER}.tar.gz" -o obs-src.tar.gz
-          tar -xzf obs-src.tar.gz
-          cp -R obs-studio-${OBS_VER}/libobs/* obs-deps/include/
-          cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-deps/include/
-          cp -R obs-studio-${OBS_VER}/libobs/* obs-headers/libobs/
-          cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-headers/UI/obs-frontend-api/
-          cp -R obs-deps/include/* obs-headers/
-
-      - name: Configure & Build Plugin (macOS)
-        run: |
-          QT_PREFIX=$(brew --prefix qt@6)
-          cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" \
-            -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
-            -DLIBOBS_INCLUDE_DIR="$PWD/obs-deps/include" \
-            -DLIBOBS_LIB="$PWD/obs-deps/lib/libobs.dylib" \
-            -DOBS_FRONTEND_LIB="$PWD/obs-deps/lib/obs-frontend-api.dylib"
-          cmake --build build --config Release
-
-      - name: Create macOS .plugin Bundle & .pkg Installer
-        run: |
-          mkdir -p "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS"
-          mkdir -p "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/Resources"
-
-          BIN_PATH=$(find build -name "multi-rtmp-pro.so" -o -name "libmulti-rtmp-pro.dylib" -o -name "multi-rtmp-pro" | head -n 1)
-          cp "$BIN_PATH" "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro"
-          chmod +x "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro"
-
-          install_name_tool -change "$PWD/obs-deps/lib/libobs.dylib" "@rpath/libobs.framework/Versions/A/libobs" "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro" || true
-          install_name_tool -change "$PWD/obs-deps/lib/obs-frontend-api.dylib" "@rpath/obs-frontend-api.dylib" "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro" || true
-
-          cat << 'EOF' > "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin/Contents/Info.plist"
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleExecutable</key>
-            <string>multi-rtmp-pro</string>
-            <key>CFBundleIdentifier</key>
-            <string>com.shalumathew.multirtmppro</string>
-            <key>CFBundleName</key>
-            <string>multi-rtmp-pro</string>
-            <key>CFBundlePackageType</key>
-            <string>BNDL</string>
-            <key>CFBundleShortVersionString</key>
-            <string>2.1.0</string>
-            <key>CFBundleVersion</key>
-            <string>2.1.0</string>
-          </dict>
-          </plist>
-          EOF
-
-          codesign --force --deep --sign - "pkg-root/Library/Application Support/obs-studio/plugins/multi-rtmp-pro.plugin"
-
-          mkdir -p output
-          pkgbuild \
-            --root pkg-root \
-            --identifier com.shalumathew.multirtmppro \
-            --version 2.1.0 \
-            --install-location / \
-            output/Multi-RTMP-Pro-macOS-Installer.pkg
-
-      - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Multi-RTMP-Pro-macOS-Installer
-          path: output/Multi-RTMP-Pro-macOS-Installer.pkg
+          name: Multi-RTMP-Pro-Windows
+          path: output/Multi-RTMP-Pro-Windows.zip
 
   publish-release:
-    if: always()
-    needs: [build-windows, build-macos]
+    needs: [build-windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Download All Artifacts
+      - name: Download Windows ZIP Artifact
         uses: actions/download-artifact@v4
         with:
+          name: Multi-RTMP-Pro-Windows
           path: artifacts
 
-      - name: Publish Direct Download Release
+      - name: Publish Windows ZIP Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1
-          name: Multi-RTMP Pro v2.1 (Windows & macOS)
-          fail_on_unmatched_files: false
+          tag_name: v2.2
+          name: Multi-RTMP Pro v2.2 (Windows)
+          prune: true
           body: |
-            ### Multi-RTMP Pro v2.1 for OBS Studio
+            ### Multi-RTMP Pro v2.2 for OBS Studio (Windows)
             **Developed by Shalu Mathew Abraham**
 
-            - **Windows:** `Multi-RTMP-Pro-Windows-Setup.exe`
-            - **macOS:** `Multi-RTMP-Pro-macOS-Installer.pkg`
+            - **Download:** `Multi-RTMP-Pro-Windows.zip` (Portable ZIP — no SmartScreen / installer warnings)
+            - **What's New in v2.2:**
+              - Persistent RTMP Server URLs & Stream Keys saved safely across OBS restarts
+              - Clean folder package with `HOW_TO_INSTALL.txt` included
+
+            #### Quick Install
+            1. Extract `Multi-RTMP-Pro-Windows.zip`.
+            2. Press `Win + R`, open `%ProgramData%\obs-studio\plugins`, and paste the `Multi-RTMP-Pro` folder inside.
+            3. Open **OBS Studio → Docks → Multi-RTMP Pro**.
           files: |
-            artifacts/Multi-RTMP-Pro-Windows-Setup/Multi-RTMP-Pro-Windows-Setup.exe
-            artifacts/Multi-RTMP-Pro-macOS-Installer/Multi-RTMP-Pro-macOS-Installer.pkg
+            artifacts/Multi-RTMP-Pro-Windows.zip
