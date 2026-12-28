@@ -40,6 +40,8 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     UNICODE
     _UNICODE
+    PLUGIN_VERSION="0.7.4.5"
+    PLUGIN_NAME="obs-multi-rtmp"
 )
 
 if(MSVC)
