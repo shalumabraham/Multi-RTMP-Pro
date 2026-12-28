@@ -78,12 +78,14 @@ jobs:
       - name: Package Windows ZIP
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "dist/obs-plugins/64bit", "output"
+          New-Item -ItemType Directory -Force -Path "dist/multi-rtmp-pro/bin/64bit", "dist/multi-rtmp-pro/data", "output"
           $dllPath = (Get-ChildItem -Path "build" -Filter "multi-rtmp-pro.dll" -Recurse | Select-Object -First 1).FullName
-          Copy-Item -Path "$dllPath" -Destination "dist/obs-plugins/64bit/" -Force
+          Copy-Item -Path "$dllPath" -Destination "dist/multi-rtmp-pro/bin/64bit/" -Force
           if (Test-Path "data") {
-            New-Item -ItemType Directory -Force -Path "dist/data/obs-plugins/obs-multi-rtmp"
-            Copy-Item -Path "data/*" -Destination "dist/data/obs-plugins/obs-multi-rtmp/" -Recurse -Force
+            Copy-Item -Path "data/*" -Destination "dist/multi-rtmp-pro/data/" -Recurse -Force
+          }
+          if (Test-Path "README.txt") {
+            Copy-Item -Path "README.txt" -Destination "dist/README.txt" -Force
           }
           Compress-Archive -Path "dist/*" -DestinationPath "output/Multi-RTMP-Pro-Windows.zip" -Force
 
