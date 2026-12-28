@@ -1,65 +1,49 @@
-cmake_minimum_required(VERSION 3.28...3.30)
+cmake_minimum_required(VERSION 3.16)
+project(multi-rtmp-pro VERSION 2.1.0 LANGUAGES C CXX)
 
-include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/bootstrap.cmake" NO_POLICY_SCOPE)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
 
-project(${_name} VERSION ${_version})
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
 
-option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
-option(ENABLE_QT "Use Qt functionality" OFF)
+set(LIBOBS_INCLUDE_DIR "" CACHE PATH "Path to libobs headers")
+set(LIBOBS_LIB "" CACHE FILEPATH "Path to obs library")
+set(OBS_FRONTEND_LIB "" CACHE FILEPATH "Path to obs-frontend-api library")
 
-include(compilerconfig)
-include(defaults)
-include(helpers)
-
-add_library(${CMAKE_PROJECT_NAME} MODULE)
-
-list(APPEND CMAKE_PREFIX_PATH ${CMAKE_CURRENT_SOURCE_DIR}/.deps/obs-studio-32.2.1/build_x64/libobs)
-list(APPEND CMAKE_PREFIX_PATH ${CMAKE_CURRENT_SOURCE_DIR}/.deps/obs-studio-32.2.1/build_x64/deps/w32-pthreads)
-list(APPEND CMAKE_PREFIX_PATH ${CMAKE_CURRENT_SOURCE_DIR}/.deps/obs-studio-32.2.1/build_x64/UI/obs-frontend-api)
-
-find_package(libobs REQUIRED)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
-
-if(ENABLE_FRONTEND_API)
-  find_package(obs-frontend-api REQUIRED)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::obs-frontend-api)
-endif()
-
-if(ENABLE_QT)
-  find_package(Qt6 COMPONENTS Widgets Core)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets)
-  target_compile_options(
-    ${CMAKE_PROJECT_NAME}
-    PRIVATE $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-quoted-include-in-framework-header -Wno-comma>
-  )
-  set_target_properties(
-    ${CMAKE_PROJECT_NAME}
-    PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
-  )
-endif()
-
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-  ./src/pch.h
-  ./src/obs-multi-rtmp.h
-  ./src/obs-multi-rtmp.cpp 
-  ./src/edit-widget.h
-  ./src/edit-widget.cpp
-  ./src/push-widget.h
-  ./src/push-widget.cpp
-  ./src/json-util.hpp
-  ./src/output-config.h
-  ./src/output-config.cpp
-  ./src/obs-properties-widget.h
-  ./src/obs-properties-widget.cpp
-  ./src/protocols.h
-  ./src/protocols.cpp
-  ./src/helpers.h
-  ./src/helpers.cpp
+file(GLOB_RECURSE PLUGIN_SOURCES
+    "src/*.cpp"
+    "src/*.c"
 )
 
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
-  ./dep/nlohmann-json
-  .deps/obs-studio-32.2.1/libobs
+add_library(${PROJECT_NAME} MODULE ${PLUGIN_SOURCES})
+
+target_include_directories(${PROJECT_NAME} PRIVATE
+    src
+    "${LIBOBS_INCLUDE_DIR}"
+    "${CMAKE_SOURCE_DIR}/obs-headers"
+    "${CMAKE_SOURCE_DIR}/obs-headers/libobs"
+    "${CMAKE_SOURCE_DIR}/obs-headers/UI/obs-frontend-api"
 )
 
-set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Network
+    "${LIBOBS_LIB}"
+    "${OBS_FRONTEND_LIB}"
+)
+
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    UNICODE
+    _UNICODE
+)
+
+if(MSVC)
+    target_compile_options(${PROJECT_NAME} PRIVATE /utf-8 /W3)
+endif()
+
+set_target_properties(${PROJECT_NAME} PROPERTIES PREFIX "")

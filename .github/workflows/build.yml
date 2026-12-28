@@ -1,4 +1,4 @@
-name: Build & Release ZIP
+name: Build & Release Windows ZIP
 
 on:
   push:
@@ -79,7 +79,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "dist/obs-plugins/64bit", "output"
-          $dllPath = (Get-ChildItem -Path "build" -Filter "*.dll" -Recurse | Where-Object { $_.Name -match "multi-rtmp" } | Select-Object -First 1).FullName
+          $dllPath = (Get-ChildItem -Path "build" -Filter "multi-rtmp-pro.dll" -Recurse | Select-Object -First 1).FullName
           Copy-Item -Path "$dllPath" -Destination "dist/obs-plugins/64bit/" -Force
           if (Test-Path "data") {
             New-Item -ItemType Directory -Force -Path "dist/data/obs-plugins/obs-multi-rtmp"
@@ -93,109 +93,11 @@ jobs:
           name: Multi-RTMP-Pro-Windows
           path: output/Multi-RTMP-Pro-Windows.zip
 
-  build-macos:
-    runs-on: macos-13
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Install Build Tools & Qt6
-        run: |
-          brew install cmake ninja qt@6
-
-      - name: Download OBS Studio & Headers (macOS)
-        run: |
-          OBS_VER="30.2.3"
-          curl -fL "https://github.com/obsproject/obs-studio/releases/download/${OBS_VER}/OBS-Studio-${OBS_VER}-macOS-Intel.dmg" -o obs-intel.dmg
-          hdiutil attach obs-intel.dmg -mountpoint /Volumes/OBSIntel
-          cp -R "/Volumes/OBSIntel/OBS.app" ./OBSIntel.app
-          hdiutil detach /Volumes/OBSIntel
-
-          curl -fL "https://github.com/obsproject/obs-studio/releases/download/${OBS_VER}/OBS-Studio-${OBS_VER}-macOS-Apple.dmg" -o obs-arm.dmg
-          hdiutil attach obs-arm.dmg -mountpoint /Volumes/OBSArm
-          cp -R "/Volumes/OBSArm/OBS.app" ./OBSArm.app
-          hdiutil detach /Volumes/OBSArm
-
-          mkdir -p obs-deps/lib obs-deps/include obs-headers/libobs obs-headers/UI/obs-frontend-api
-          lipo -create \
-            "./OBSIntel.app/Contents/Frameworks/libobs.framework/libobs" \
-            "./OBSArm.app/Contents/Frameworks/libobs.framework/libobs" \
-            -output "$PWD/obs-deps/lib/libobs.dylib"
-          lipo -create \
-            "./OBSIntel.app/Contents/Frameworks/obs-frontend-api.dylib" \
-            "./OBSArm.app/Contents/Frameworks/obs-frontend-api.dylib" \
-            -output "$PWD/obs-deps/lib/obs-frontend-api.dylib"
-
-          curl -fL "https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VER}.tar.gz" -o obs-src.tar.gz
-          tar -xzf obs-src.tar.gz
-          cp -R obs-studio-${OBS_VER}/libobs/* obs-deps/include/
-          cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-deps/include/
-          cp -R obs-studio-${OBS_VER}/libobs/* obs-headers/libobs/
-          cp -R obs-studio-${OBS_VER}/UI/obs-frontend-api/* obs-headers/UI/obs-frontend-api/
-          cp -R obs-deps/include/* obs-headers/
-
-      - name: Configure & Build Plugin (macOS)
-        run: |
-          QT_PREFIX=$(brew --prefix qt@6)
-          cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" \
-            -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
-            -DLIBOBS_INCLUDE_DIR="$PWD/obs-deps/include" \
-            -DLIBOBS_LIB="$PWD/obs-deps/lib/libobs.dylib" \
-            -DOBS_FRONTEND_LIB="$PWD/obs-deps/lib/obs-frontend-api.dylib"
-          cmake --build build --config Release
-
-      - name: Create macOS .plugin Bundle & ZIP
-        run: |
-          mkdir -p "dist/multi-rtmp-pro.plugin/Contents/MacOS"
-          mkdir -p "dist/multi-rtmp-pro.plugin/Contents/Resources"
-
-          BIN_PATH=$(find build \( -name "*multi-rtmp*.so" -o -name "*multi-rtmp*.dylib" \) | head -n 1)
-          cp "$BIN_PATH" "dist/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro"
-          chmod +x "dist/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro"
-
-          install_name_tool -change "$PWD/obs-deps/lib/libobs.dylib" "@rpath/libobs.framework/Versions/A/libobs" "dist/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro" || true
-          install_name_tool -change "$PWD/obs-deps/lib/obs-frontend-api.dylib" "@rpath/obs-frontend-api.dylib" "dist/multi-rtmp-pro.plugin/Contents/MacOS/multi-rtmp-pro" || true
-
-          cat << 'PLIST' > "dist/multi-rtmp-pro.plugin/Contents/Info.plist"
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleExecutable</key>
-            <string>multi-rtmp-pro</string>
-            <key>CFBundleIdentifier</key>
-            <string>com.shalumathew.multirtmppro</string>
-            <key>CFBundleName</key>
-            <string>multi-rtmp-pro</string>
-            <key>CFBundlePackageType</key>
-            <string>BNDL</string>
-            <key>CFBundleShortVersionString</key>
-            <string>2.1.0</string>
-            <key>CFBundleVersion</key>
-            <string>2.1.0</string>
-          </dict>
-          </plist>
-          PLIST
-
-          codesign --force --deep --sign - "dist/multi-rtmp-pro.plugin"
-
-          mkdir -p output
-          cd dist && zip -r ../output/Multi-RTMP-Pro-macOS.zip multi-rtmp-pro.plugin
-
-      - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Multi-RTMP-Pro-macOS
-          path: output/Multi-RTMP-Pro-macOS.zip
-
   publish-release:
-    if: always()
-    needs: [build-windows, build-macos]
+    needs: [build-windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Download All Artifacts
+      - name: Download Windows Artifact
         uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -204,20 +106,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v2.1-lite
-          name: Multi-RTMP Pro Lite v2.1 (ZIP Only - Windows & macOS)
+          name: Multi-RTMP Pro Lite v2.1 (Windows ZIP)
           fail_on_unmatched_files: false
           body: |
-            ### Multi-RTMP Pro Lite v2.1 for OBS Studio
+            ### Multi-RTMP Pro Lite v2.1 for OBS Studio (Windows)
             **Developed by Shalu Mathew Abraham**
 
             Based on stable `obs-multi-rtmp v0.7.4.5` with:
             - Direct Bitrate Control (kbps) on the main card
             - Start / Stop with OBS sync checkboxes
             - Clean lightweight layout & "Developed by Shalu" badge
-            - Portable `.zip` packages (no installer issues)
-
-            - **Windows:** `Multi-RTMP-Pro-Windows.zip`
-            - **macOS:** `Multi-RTMP-Pro-macOS.zip`
+            - Portable `.zip` package (`Multi-RTMP-Pro-Windows.zip`)
           files: |
             artifacts/Multi-RTMP-Pro-Windows/Multi-RTMP-Pro-Windows.zip
-            artifacts/Multi-RTMP-Pro-macOS/Multi-RTMP-Pro-macOS.zip
